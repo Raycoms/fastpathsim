@@ -41,14 +41,20 @@ def ip(k, j):
 
 
 def tc_script(src, regions, owd, jitter):
+    # One link of $BW per node, in each direction.
+    # Upload: everything the node sends shares one $BW limit (class 1:1); the region classes under it
+    #   only add the one-way delay to that region (each is guaranteed 1mbit and borrows up to $BW).
+    # Download: everything the node receives is redirected through ifb0 and limited to $BW there.
+    cls = "htb rate 1mbit ceil $BW quantum 60000"
     lines = [
         "#!/bin/sh",
-        f"# Egress shaping for a node in {src}. The one-way delay is applied on the sender's side.",
+        f"# Network of a node in {src}: $BW up, $BW down, one-way delay per destination region.",
         "set -e",
         'BW="${BW:-100mbit}"',
-        "tc qdisc add dev eth0 root handle 1: htb default 99 r2q 10000",
+        "# upload",
+        "tc qdisc add dev eth0 root handle 1: htb default 99",
         "tc class add dev eth0 parent 1: classid 1:1 htb rate $BW",
-        "tc class add dev eth0 parent 1:1 classid 1:99 htb rate $BW",
+        f"tc class add dev eth0 parent 1:1 classid 1:99 {cls}",
     ]
     for k, dst in enumerate(regions):
         d = owd[src][dst]
@@ -56,12 +62,21 @@ def tc_script(src, regions, owd, jitter):
         c = 10 + k
         lines += [
             f"# to {dst}",
-            f"tc class add dev eth0 parent 1:1 classid 1:{c} htb rate $BW",
+            f"tc class add dev eth0 parent 1:1 classid 1:{c} {cls}",
             f"tc qdisc add dev eth0 parent 1:{c} handle {c}: netem delay {d}ms{jit} limit 1000000",
             f"tc filter add dev eth0 parent 1: protocol ip prio 1 u32 match ip dst 10.100.{4 * k}.0/22 flowid 1:{c}",
         ]
+    lines += [
+        "# download",
+        "ip link add ifb0 type ifb",
+        "ip link set ifb0 up",
+        "tc qdisc add dev eth0 handle ffff: ingress",
+        "tc filter add dev eth0 parent ffff: protocol all u32 match u32 0 0 action mirred egress redirect dev ifb0",
+        "tc qdisc add dev ifb0 root handle 1: htb default 1",
+        "tc class add dev ifb0 parent 1: classid 1:1 htb rate $BW quantum 60000",
+        "tc qdisc add dev ifb0 parent 1:1 pfifo limit 100000",
+    ]
     return "\n".join(lines) + "\n"
-
 
 def service(name, role, region, addr, extra=""):
     return f"""  {name}:

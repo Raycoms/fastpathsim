@@ -10,6 +10,10 @@
 # CONCURRENCY (tasks in flight per client, default 1) and TASKS (tasks per client, default 100),
 # e.g. PROOFS="8000" OPTIONS="A" PAIRS="1 10" CONCURRENCY="1 10" ./run.sh sui.
 # The other knobs of run_one.sh apply to every run.
+
+sudo modprobe ifb numifbs=0
+sudo sysctl -w net.ipv4.neigh.default.gc_thresh1=262144 net.ipv4.neigh.default.gc_thresh2=524288 net.ipv4.neigh.default.gc_thresh3=1048576
+
 set -uo pipefail
 cd "$(dirname "$0")"
 
