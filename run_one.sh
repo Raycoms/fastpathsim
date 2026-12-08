@@ -9,6 +9,9 @@ export OPTION=$2
 weights=${3:-eth}
 export RUN=${RUN:-$chain-$weights}
 export OUT=${OUT:-run-$(date +%Y%m%d-%H%M%S)}
+# Docker creates this many containers at a time. With several hundred containers, higher values make
+# systemd time out while it sets up the containers.
+export COMPOSE_PARALLEL_LIMIT=${COMPOSE_PARALLEL_LIMIT:-16}
 dir=deploy/$chain
 pairs=${PAIRS:-1}
 ./gen.py "$chain" --weights "$weights" --pairs "$pairs" >/dev/null
@@ -34,8 +37,24 @@ dc() { docker compose -f "$dir/docker-compose.yml" "$@"; }
 # Stop leftovers of an earlier or interrupted run of this chain, which may have had more pairs.
 dc down -t 1 --remove-orphans >/dev/null 2>&1 || true
 trap 'dc down -t 1 --remove-orphans >/dev/null 2>&1 || true' EXIT
-dc up -d --quiet-pull --remove-orphans >/dev/null 2>&1
-clients=$(dc config --services | grep '^client')
+
+# Start the given services; retry, since creating hundreds of containers can time out once.
+up() {
+  local attempt out
+  for attempt in 1 2 3; do
+    out=$(dc up -d --quiet-pull "$@" 2>&1) && return 0
+    sleep 5
+  done
+  echo "$out" | tail -n 10 >&2
+  echo "docker compose up failed 3 times" >&2
+  exit 1
+}
+services=$(dc config --services)
+# validators first, so no client starts before the whole committee is up
+up $(grep '^v[0-9]' <<<"$services")
+up $(grep -E '^(client|provider)' <<<"$services")
+
+clients=$(grep '^client' <<<"$services")
 codes=$(docker wait $(dc ps -aq $clients))
 [ -z "$(grep -vx 0 <<<"$codes")" ] || { dc logs client0 provider0 | tail -n 20; echo "a client failed: $codes"; exit 1; } >&2
 sleep 1  # let the providers write their lines

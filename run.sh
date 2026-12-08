@@ -9,6 +9,8 @@
 # Override the sweep with WEIGHTS, OPTIONS, PROOFS, PAIRS (client/provider pairs, default 1),
 # CONCURRENCY (tasks in flight per client, default 1) and TASKS (tasks per client, default 100),
 # e.g. PROOFS="8000" OPTIONS="A" PAIRS="1 10" CONCURRENCY="1 10" ./run.sh sui.
+# OUT=run-<date>-<time> adds to an earlier sweep's folder instead of starting a new one.
+# Each run's error output is kept in results/OUT/logs/<run>.err; failed runs also print its end.
 # The other knobs of run_one.sh apply to every run.
 
 sudo modprobe ifb numifbs=0
@@ -21,11 +23,13 @@ if [ $# -gt 0 ]; then chains="$*"; else chains=$(tail -n +2 config/chains.csv | 
 weights=${WEIGHTS:-"eth sol"}
 options=${OPTIONS:-"A B"}
 # Proof sizes in bytes: TOPLOC, zkLLM, Lightweight, FlashProve.
-proofs=${PROOFS:-"8000"} # 188000 3400000 18800000"}
-pairs_list=${PAIRS:-1 10 100}
+proofs=${PROOFS:-"8000 188000"} # 188000 3400000 18800000"}
+pairs_list=${PAIRS:-1 10 25 50}
 conc_list=${CONCURRENCY:-1}
 tasks_list=${TASKS:-100}
-export OUT=run-$(date +%Y%m%d-%H%M%S)
+export OUT=${OUT:-run-$(date +%Y%m%d-%H%M%S)}
+logs=results/$OUT/logs
+mkdir -p "$logs"
 
 total=$(( $(wc -w <<<"$chains") * $(wc -w <<<"$weights") * $(wc -w <<<"$options") * $(wc -w <<<"$proofs") * $(wc -w <<<"$pairs_list") * $(wc -w <<<"$conc_list") * $(wc -w <<<"$tasks_list") ))
 i=0
@@ -39,8 +43,11 @@ for chain in $chains; do
               i=$((i + 1))
               name=$chain-$w-$opt-$proof-p$pairs-c$conc-t$tasks
               echo "[$i/$total] $name"
-              RUN=$name TASKS=$tasks CONCURRENCY=$conc PAIRS=$pairs PROOF_BYTES=$proof ./run_one.sh "$chain" "$opt" "$w" \
-                || echo "  failed (logs above)"
+              if ! RUN=$name TASKS=$tasks CONCURRENCY=$conc PAIRS=$pairs PROOF_BYTES=$proof \
+                   ./run_one.sh "$chain" "$opt" "$w" 2>"$logs/$name.err"; then
+                echo "  failed:"
+                tail -n 15 "$logs/$name.err" | sed 's/^/    /'
+              fi
             done
           done
         done
