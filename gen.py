@@ -9,10 +9,16 @@ Writes deploy/<chain>/ with
 Validators are spread over regions by a weight column of config/regions.csv (sources in
 config/regions.md). Delays come from config/owd.csv (source in its header). Each region gets its own
 /22 of 10.100.0.0/16, so one u32 filter per region selects the delay towards it.
+
+CPU pinning: the first --system-cores CPUs are left to the system and Docker, the next --client-cores
+are shared by the clients and providers, and the validators take the rest, --per-core to a CPU.
 """
 
 import argparse
 import csv
+import math
+import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -78,10 +84,11 @@ def tc_script(src, regions, owd, jitter):
     ]
     return "\n".join(lines) + "\n"
 
-def service(name, role, region, addr, extra=""):
+def service(name, role, region, addr, extra="", cpuset=None):
+    pin = f'\n    cpuset: "{cpuset}"' if cpuset else ""
     return f"""  {name}:
     <<: *node
-    command: ["{role}"]
+    command: ["{role}"]{pin}
     environment:
       <<: *env
       REGION: {region}{extra}
@@ -100,6 +107,10 @@ def main():
     ap.add_argument("--jitter-ms", type=float, default=0, help="netem jitter, reorders packets if > 0")
     ap.add_argument("--n", type=int, help="override the chain's validator count")
     ap.add_argument("--pairs", type=int, default=1, help="number of client/provider pairs (at most 120)")
+    ap.add_argument("--per-core", default="auto", help="validators per CPU: auto (the smallest number that "
+                    "fits the largest committee in chains.csv on this machine), a number, or 0 for no pinning")
+    ap.add_argument("--client-cores", type=int, default=8, help="CPUs shared by the clients and providers")
+    ap.add_argument("--system-cores", type=int, default=2, help="CPUs left to the system and Docker")
     args = ap.parse_args()
 
     chain = {c["name"]: c for c in read_csv("chains.csv")}[args.chain]
@@ -121,6 +132,19 @@ def main():
     for p in range(args.pairs):
         for role, r, j in [("client", args.client_region, 720 + 2 * p), ("provider", args.provider_region, 721 + 2 * p)]:
             nodes.append((f"{role}{p}", role, r, ip(regions.index(r), j)))
+
+    reserved = args.system_cores + args.client_cores
+    free = os.cpu_count() - reserved
+    if args.per_core == "auto" and free < 1:
+        sys.exit(f"{os.cpu_count()} CPUs leave none for validators after {reserved} reserved")
+    largest = max(int(c["n"]) for c in read_csv("chains.csv"))
+    per_core = math.ceil(largest / free) if args.per_core == "auto" else int(args.per_core)
+    cpuset = {}
+    if per_core > 0:
+        if n > free * per_core:
+            sys.exit(f"{n} validators at {per_core} per CPU need {math.ceil(n / per_core)} CPUs, {free} are free")
+        for i, (name, role, _, _) in enumerate(nodes):  # validators come first in nodes
+            cpuset[name] = str(reserved + i // per_core) if role == "validator" else f"{args.system_cores}-{reserved - 1}"
 
     with open(out / "peers.txt", "w") as f:
         f.writelines(f"{role} {addr}:{PORT}\n" for _, role, _, addr in nodes)
@@ -159,9 +183,9 @@ services:
 """
     for i, (name, role, r, addr) in enumerate(nodes):
         extra = f'\n      ID: "{i}"' if role == "validator" else f'\n      PAIR: "{name[len(role):]}"'
-        compose += service(name, role, r, addr, extra)
+        compose += service(name, role, r, addr, extra, cpuset.get(name))
     (out / "docker-compose.yml").write_text(compose)
-    print(f"{args.chain}: {n} validators, {args.pairs} pairs, {args.weights} weights {({r: c for r, c in counts.items() if c})} -> {out}")
+    print(f"{args.chain}: {n} validators, {args.pairs} pairs, {per_core} validators per CPU, {args.weights} weights {({r: c for r, c in counts.items() if c})} -> {out}")
 
 
 if __name__ == "__main__":

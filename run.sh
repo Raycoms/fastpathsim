@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sweep: every chain (or the ones given), both placements, both options, and the proof sizes of the
 # proof-cost table. Every client and provider appends its averages to clients.csv and providers.csv
-# in results/run-<date>-<time>/. The run column names the run, e.g. sui-eth-A-8000-p10-c1-t100.
+# in results/run-<date>-<time>/. The run column names the run, e.g. sui-eth-A-8000-p10-c1-t100-mauto
+# (-m: validators pinned per CPU; left out when pinning is off).
 #
 #   ./run.sh                  all chains in config/chains.csv except local
 #   ./run.sh sui cosmoshub    only these chains
@@ -27,6 +28,11 @@ proofs=${PROOFS:-"8000 188000"} # 188000 3400000 18800000"}
 pairs_list=${PAIRS:-1 10 25 50}
 conc_list=${CONCURRENCY:-1}
 tasks_list=${TASKS:-100}
+
+system_cores=${SYSTEM_CORES:-2}
+client_cores=${CLIENT_CORES:-4}
+per_core=${PER_CORE:-auto}
+
 export OUT=${OUT:-run-$(date +%Y%m%d-%H%M%S)}
 logs=results/$OUT/logs
 mkdir -p "$logs"
@@ -42,8 +48,9 @@ for chain in $chains; do
             for opt in $options; do
               i=$((i + 1))
               name=$chain-$w-$opt-$proof-p$pairs-c$conc-t$tasks
+              [ "$per_core" = 0 ] || name=$name-m$per_core
               echo "[$i/$total] $name"
-              if ! RUN=$name TASKS=$tasks CONCURRENCY=$conc PAIRS=$pairs PROOF_BYTES=$proof \
+              if ! RUN=$name TASKS=$tasks CONCURRENCY=$conc PAIRS=$pairs PROOF_BYTES=$proof PER_CORE=$per_core CLIENT_CORES=$client_cores SYSTEM_CORES=$system_cores \
                    ./run_one.sh "$chain" "$opt" "$w" 2>"$logs/$name.err"; then
                 echo "  failed:"
                 tail -n 15 "$logs/$name.err" | sed 's/^/    /'

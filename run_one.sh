@@ -14,7 +14,7 @@ export OUT=${OUT:-run-$(date +%Y%m%d-%H%M%S)}
 export COMPOSE_PARALLEL_LIMIT=${COMPOSE_PARALLEL_LIMIT:-16}
 dir=deploy/$chain
 pairs=${PAIRS:-1}
-./gen.py "$chain" --weights "$weights" --pairs "$pairs" >/dev/null
+./gen.py "$chain" --weights "$weights" --pairs "$pairs" --per-core "$PER_CORE" --client-cores "$CLIENT_CORES" --system-cores "$SYSTEM_CORES" >/dev/null
 
 # All containers share the host's ARP table. Each client and provider talks to every validator, so the
 # run needs about 4 x n x pairs entries. Beyond the host's limit, new connections silently stall.
