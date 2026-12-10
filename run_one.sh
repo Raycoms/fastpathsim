@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # One experiment: ./run_one.sh CHAIN OPTION [WEIGHTS]   (OPTION A or B, WEIGHTS eth or sol)
 # Other knobs are environment variables, e.g. TASKS=100 PAIRS=10 PROOF_BYTES=188000 ./run_one.sh sui B sol
+# PER_CORE, CLIENT_CORES and SYSTEM_CORES (CPU pinning, see gen.py) come from run.sh; on its own,
+# set them too, e.g. PER_CORE=auto CLIENT_CORES=8 SYSTEM_CORES=2 ./run_one.sh sui A eth
+# CLIENT_REGION and PROVIDER_REGION place the clients and providers (default eu-central-1, us-east-1).
 # Every client and provider appends its averages to clients.csv and providers.csv in results/OUT
 # (default run-<date>-<time>), labelled with RUN (default CHAIN-WEIGHTS).
 set -euo pipefail
@@ -14,7 +17,9 @@ export OUT=${OUT:-run-$(date +%Y%m%d-%H%M%S)}
 export COMPOSE_PARALLEL_LIMIT=${COMPOSE_PARALLEL_LIMIT:-16}
 dir=deploy/$chain
 pairs=${PAIRS:-1}
-./gen.py "$chain" --weights "$weights" --pairs "$pairs" --per-core "$PER_CORE" --client-cores "$CLIENT_CORES" --system-cores "$SYSTEM_CORES" >/dev/null
+./gen.py "$chain" --weights "$weights" --pairs "$pairs" \
+  --per-core "$PER_CORE" --client-cores "$CLIENT_CORES" --system-cores "$SYSTEM_CORES" \
+  --client-region "${CLIENT_REGION:-eu-central-1}" --provider-region "${PROVIDER_REGION:-us-east-1}" >/dev/null
 
 # All containers share the host's ARP table. Each client and provider talks to every validator, so the
 # run needs about 4 x n x pairs entries. Beyond the host's limit, new connections silently stall.
