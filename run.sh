@@ -25,7 +25,7 @@ weights=${WEIGHTS:-"eth sol"}
 options=${OPTIONS:-"A B"}
 # Proof sizes in bytes: TOPLOC, zkLLM, Lightweight, FlashProve.
 proofs=${PROOFS:-"8000 188000"} # 188000 3400000 18800000"}
-pairs_list=${PAIRS:-1 10 25 50}
+pairs_list=${PAIRS:-1 5 10 15 20}
 conc_list=${CONCURRENCY:-1}
 tasks_list=${TASKS:-100}
 
